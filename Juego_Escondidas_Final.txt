@@ -1,0 +1,361 @@
+import Foundation
+
+// Roles y Protocolos
+//Funciones añadidas: Agregar jugadores y Comportamientos (regreso a la base)
+
+enum RolesJuegoEscondidas: String {
+    case contando = "Contando"
+    case buscando_jugadores = "Buscando jugadores"
+    
+    case buscando_escondite = "Buscando escondite"
+    case escondido = "Escondido"
+    case regresando_a_base = "Regresando a base"
+    case encontrado = "Encontrado"
+    
+    case cantar_victoria = "Cantando victoria"
+    case suspendido = "Suspendido" /// Estado en que el juego vuelve a su estado original de inicio.
+}
+
+
+protocol JugadorDeEscondidas: class {
+    var rol: RolesJuegoEscondidas { get set }
+    var compañeros_de_juego: [JugadorDeEscondidas] { get set }
+    var nombre: String { get set }
+    var lugar_actual: UbicacionFisica? { get set }
+    var visibilidad: Double { get set }
+    
+    func actualizar() -> Bool
+    func establecer_rol(_ rol_nuevo: RolesJuegoEscondidas) -> Bool
+    func agregar_compañero(_ compañero_nuevo: JugadorDeEscondidas) -> Bool
+}
+
+// Extensiones de Protocolos
+
+extension JugadorDeEscondidas {
+    func establecer_rol(_ rol_nuevo: RolesJuegoEscondidas) -> Bool {
+        switch(self.rol){
+            case .suspendido:
+                self.rol = rol_nuevo
+                return true
+            
+            case .cantar_victoria, .encontrado:
+                if rol_nuevo == .suspendido {
+                    self.rol = rol_nuevo
+                    return true
+                }
+                return false
+            
+            default:
+                return false
+        }
+    }
+    
+    // Función de agregar nuevo jugador
+    func agregar_compañero(_ compañero_nuevo: JugadorDeEscondidas) -> Bool {
+        if compañero_nuevo.nombre == self.nombre {
+            return false
+        }
+        
+        for compañero in compañeros_de_juego {
+            if compañero.nombre == compañero_nuevo.nombre {
+                return false
+            }
+        }
+        
+        compañeros_de_juego.append(compañero_nuevo)
+        return true
+    }
+}
+
+// Clases de Estructura de Juego
+
+struct Ubicacion2Dimensiones {
+    var x: Int
+    var y: Int
+    
+    init(_ x: Int, _ y: Int){
+        self.x = x
+        self.y = y
+    }
+}
+
+class UbicacionFisica {
+    var nombre: String
+    var lugares_cercanos: [UbicacionFisica]
+    
+    init(_ nombre: String){
+        self.nombre = nombre
+        self.lugares_cercanos = []
+    }
+    
+    func agregar_lugar(_ lugar: UbicacionFisica) -> Bool{
+        for ubicacion in lugares_cercanos {
+            if ubicacion.nombre == lugar.nombre {
+                return false
+            }
+        }
+        
+        lugar.lugares_cercanos.append(self)
+        self.lugares_cercanos.append(lugar)
+        
+        return true
+    }
+}
+
+class Personaje {
+    var nombre: String
+    var ubicacion: UbicacionFisica?
+    
+    init(_ nombre: String){
+        self.nombre = nombre
+        self.ubicacion = nil
+    }
+    
+    func establecer_ubicacion(_ nueva_ubicacion: UbicacionFisica) -> Bool{
+        if ubicacion == nil {
+            self.ubicacion = nueva_ubicacion
+            return true
+        }
+        
+        if ubicacion!.nombre == nueva_ubicacion.nombre {
+            return false
+        }
+        
+        ubicacion = nueva_ubicacion
+        return true
+    }
+}
+
+// Clase Principal del Jugador
+
+class PersonajeJugable: Personaje, JugadorDeEscondidas {
+    var visibilidad: Double
+    var rol: RolesJuegoEscondidas = .suspendido
+    var lugar_actual: UbicacionFisica?
+    var numero_contado: Int
+    var compañeros_de_juego: [JugadorDeEscondidas] = []
+    
+    // Propiedad agregada para el jugador que cuenta
+    var jugadores_encontrados_contador: Int = 0
+
+    init(_ nombre: String, visibilidad: Double){
+        self.visibilidad = visibilidad
+        numero_contado = 0
+        super.init(nombre)
+        lugar_actual = nil
+    }
+    
+    func actualizar() -> Bool {
+        switch(rol) {
+            case .contando:
+                self.contar_para_buscar()
+            
+            case .buscando_jugadores:
+                self.identificar_jugadores()
+                self.moverse_de_lugar()
+            
+            case .buscando_escondite:
+                self.moverse_de_lugar()
+                
+                let quedarse_quieto = Int.random(in: 0...10)
+                if quedarse_quieto % 5 == 0 {
+                    self.rol = .escondido
+                }
+            
+            case .escondido:
+                // Decidir sí regresa a base
+                let intentar_regresar = Int.random(in: 0...10)
+                if intentar_regresar > 8 {
+                    self.rol = .regresando_a_base
+                    print("\(self.nombre) intenta regresar a la base.")
+                }
+                
+            case .regresando_a_base:
+                self.regresar_a_base()
+
+            case .encontrado:
+                print("\(self.nombre) ha sido encontrado y está suspendido del juego.")
+            
+            case .suspendido:
+                return false // No se actualiza si está suspendido
+            
+            case .cantar_victoria:
+                print("\(self.nombre) ha ganado el juego!")
+        }
+        return false
+    }
+    
+    func identificar_jugadores() {
+        for compañero in compañeros_de_juego {
+        
+            if compañero.lugar_actual?.nombre == self.lugar_actual?.nombre {
+            
+                let probabilidad_de_omitir = Int(compañero.visibilidad * 100)
+                let suerte = Int.random(in: 0...100)
+                
+                if suerte > probabilidad_de_omitir {
+                
+                    compañero.rol = .encontrado // Cambia el rol a "encontrado"
+                    self.jugadores_encontrados_contador += 1
+                }
+            }
+        }
+    }
+    
+    func moverse_de_lugar() {
+        
+        // guard let revisa si una variable opcional tiene un valor, de lo contrario, con un else se sale de la función
+        
+        guard let lugares_cercanos = lugar_actual?.lugares_cercanos, !lugares_cercanos.isEmpty else { return }
+        let indice_de_nuevo_lugar = Int.random(in: 0..<lugares_cercanos.count)
+        let nuevo_lugar = lugares_cercanos[indice_de_nuevo_lugar]
+        cambiar_de_lugar_a(nuevo_lugar)
+    }
+    
+    // Función añadida para regresar al loby (base)
+    func regresar_a_base() {
+        guard let lugar_actual = lugar_actual else { return }
+        
+        // La base es en Loby
+        let base = UbicacionFisica("Loby")
+        
+        // Si el jugador ya está en la base, canta victoria
+        if lugar_actual.nombre == base.nombre {
+            self.rol = .cantar_victoria
+            return
+        }
+        
+    
+        // Se moverá a un lugar cercano al azar, esperando que llegue a la base
+        self.moverse_de_lugar()
+    }
+    
+    func contar_para_buscar(){
+        numero_contado += 1
+        print("Soy \(nombre) y voy en el \(numero_contado)")
+        
+        if numero_contado > 10 {
+            self.rol = .buscando_jugadores
+            print("\(nombre) ha terminado de contar y ahora va a buscar.")
+        }
+    }
+    
+    func cambiar_de_lugar_a(_ ubicacion: UbicacionFisica) -> Bool {
+        if ubicacion.nombre == self.lugar_actual?.nombre {
+            return false
+        }
+        
+        self.lugar_actual = ubicacion
+        return true
+    }
+}
+
+// Juego Principal
+
+var juego_terminado = false
+
+func iniciar_juego(jugadores: [JugadorDeEscondidas]) {
+    let numero_del_jugador_que_busca = Int.random(in: 0..<jugadores.count)
+    let jugador_que_busca = jugadores[numero_del_jugador_que_busca]
+    
+    jugador_que_busca.establecer_rol(.contando)
+    print("¡\(jugador_que_busca.nombre) es quien va a contar!")
+    
+    for jugador in jugadores {
+        if jugador.nombre != jugador_que_busca.nombre {
+            jugador.establecer_rol(.buscando_escondite)
+            print("\(jugador.nombre) está buscando dónde esconderse.")
+        }
+        jugador_que_busca.agregar_compañero(jugador)
+    }
+}
+
+func verificar_estado_juego(jugadores: [JugadorDeEscondidas]) {
+    // Busca al jugador que está contando
+    guard let jugador_que_busca = jugadores.first(where: { $0.rol == .buscando_jugadores || $0.rol == .contando }) as? PersonajeJugable else { return }
+
+    let jugadores_escondidos_total = jugadores.filter({ $0.nombre != jugador_que_busca.nombre }).count
+    let jugadores_encontrados_con_victoria = jugadores.filter({ $0.rol == .encontrado || $0.rol == .cantar_victoria }).count
+
+    if jugador_que_busca.jugadores_encontrados_contador >= jugadores_escondidos_total {
+        print("\n¡\(jugador_que_busca.nombre) ha encontrado a todos y ha ganado!")
+        juego_terminado = true
+        return
+    }
+    
+    if jugadores_encontrados_con_victoria >= jugadores_escondidos_total {
+        print("\n¡Todos los jugadores han sido encontrados o han llegado a base!")
+        juego_terminado = true
+    }
+}
+
+
+// Ejecución del Juego
+
+// Creación de jugadores
+var jugadores: [PersonajeJugable] = []
+jugadores.append(PersonajeJugable("Pepito Bananas", visibilidad: 0.5))
+jugadores.append(PersonajeJugable("Wally", visibilidad: 0.1))
+jugadores.append(PersonajeJugable("Chuchito", visibilidad: 0.2))
+jugadores.append(PersonajeJugable("Anabelle", visibilidad: 0.9))
+jugadores.append(PersonajeJugable("El Chaves", visibilidad: 0.1))
+jugadores.append(PersonajeJugable("Seu Madruga", visibilidad: 0.2))
+jugadores.append(PersonajeJugable("Kiko", visibilidad: 0.8))
+
+// Creación del mapa
+let loby = UbicacionFisica("Loby")
+let oficina = UbicacionFisica("Oficina")
+let sala_de_estar = UbicacionFisica("Sala de estar")
+let salon = UbicacionFisica("Salon")
+let baños = UbicacionFisica("Baños")
+let cocina = UbicacionFisica("Cocina")
+let pasillo_principal = UbicacionFisica("Pasillo Principal")
+let jardin_trasero = UbicacionFisica("Jardín Trasero")
+let garage = UbicacionFisica("Garaje")
+let cuarto_de_lavado = UbicacionFisica("Cuarto de Lavado")
+
+// Conexiones del mapa
+loby.agregar_lugar(sala_de_estar)
+loby.agregar_lugar(salon)
+loby.agregar_lugar(oficina)
+sala_de_estar.agregar_lugar(baños)
+salon.agregar_lugar(baños)
+loby.agregar_lugar(pasillo_principal)
+oficina.agregar_lugar(pasillo_principal)
+salon.agregar_lugar(cocina)
+sala_de_estar.agregar_lugar(cocina)
+cocina.agregar_lugar(jardin_trasero)
+jardin_trasero.agregar_lugar(garage)
+pasillo_principal.agregar_lugar(cuarto_de_lavado)
+cuarto_de_lavado.agregar_lugar(garage)
+
+// Asignar ubicación inicial a todos los jugadores
+for jugador in jugadores {
+    jugador.cambiar_de_lugar_a(loby)
+}
+
+// Iniciar el juego
+iniciar_juego(jugadores: jugadores)
+
+// Simulación del juego
+var ciclo_actual = 0
+while !juego_terminado && ciclo_actual < 50 {
+    print("--- Ciclo \(ciclo_actual) ---")
+    for jugador in jugadores {
+        jugador.actualizar()
+    }
+    
+    verificar_estado_juego(jugadores: jugadores)
+    
+    print("\nEstado actual:")
+    for jugador in jugadores {
+        print("  - \(jugador.nombre): Rol -> \(jugador.rol.rawValue) | Ubicación -> \(jugador.lugar_actual?.nombre ?? "Desconocida")")
+    }
+    
+    print("\n")
+    ciclo_actual += 1
+}
+
+if ciclo_actual >= 50 {
+    print("\nEl juego ha terminado por límite de tiempo. No hubo un ganador.")
+}
